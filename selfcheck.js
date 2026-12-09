@@ -8,6 +8,7 @@ const REQUIRED = {
   'notifier.js': ['DEFAULT_TYPES', 'createDelivery', 'checkToken', 'send', 'discoverChatId'], 'experiments.js': ['createRunner', 'register', 'candidates', 'judgeStrategyV2'],
   'strategies.js': ['STRATEGIES', 'resolve', 'explain'], 'rules.js': ['validateSpec', 'explain', 'mirror'], 'market.js': ['isOpen', 'lastCandleOpen', 'alwaysOpen'],
   'background.js': ['createBackground'], 'version.js': ['fingerprint', 'summary', 'describe', 'REQUIRED'], 'retry.js': ['retryDelay'],
+  'structure.js': ['analyze', 'viewAt', 'analysisViewAt', 'createTracker', 'auditCandles', 'freshness'], // WS7.1
 };
 function check(dir = __dirname, required = REQUIRED) {
   const problems = [];

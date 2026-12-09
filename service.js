@@ -358,8 +358,29 @@ function createService({ market: M = MARKET, store, fetchCandles, now = Date.now
     }
     return { checked, recorded };
   }
+  // WS7.1-BEGIN: read-only market-structure view. Analysis only: it never creates, changes or removes a signal, a trade or any stored data.
+  const STRUCT_TFS = ['15min', '1h', '4h']; // 1day, 1week and 1month are not enabled: they need provider verification first
+  async function structureView(symbol, tf, { count = 200, provisional = false } = {}) {
+    if (!INSTRUMENTS.includes(symbol) || !STRUCT_TFS.includes(tf)) throw new Error('Unsupported symbol or timeframe');
+    if (!Number.isInteger(count) || count < 20 || count > 400) throw new Error('count must be a whole number from 20 to 400');
+    let ST; try { ST = require('./structure'); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; throw new Error('Market structure is not installed'); } // a missing file must never stop the rest of the app
+    const t = now(), ms = E.TF_MIN[tf] * 60000, bad = (code, extra = {}) => ({ ok: false, symbol, tf, asOfT: t, error: { code, message: ST.TEXT.errors[code], ...extra } });
+    let d; try { d = await load(symbol, tf, 400); } catch (e) { return bad('data_unavailable', { kind: e.kind || 'provider' }); } // the same cached history that snapshot() uses
+    const raw = d.candles, clean = E.sanitize(raw), closed = E.closedOnly(clean.candles, tf, t);
+    let audit; try { audit = ST.auditCandles(raw, tf, t); } catch (e) { if (e instanceof ST.StructureInputError) return bad(e.code, { detail: e.detail }); throw e; }
+    const mine = audit.keptRawIndex.map(i => raw[i].t); // cross-check: the module's own audit must select exactly the candles the existing code selects
+    if (mine.length !== closed.length || mine.some((x, i) => x !== closed[i].t) || audit.excluded.count !== clean.excluded.length || audit.forming.count !== clean.candles.length - closed.length) return bad('audit_mismatch');
+    let res; try { res = ST.analyze(closed, { tf, asOfT: t, isExpectedGap: (a, b) => M.openMs(symbol, a + ms, b) === 0, candleExpected: o => M.openMs(symbol, o, o + ms) > 0 }); }
+    catch (e) { if (e instanceof ST.StructureInputError) return bad(e.code, { detail: e.detail }); throw e; }
+    const last = closed.length - 1, view = last >= 0 ? (provisional ? ST.analysisViewAt(res, last, { provisional: true, invalidated: true }) : ST.viewAt(res, last)) : null;
+    const from = Math.max(0, closed.length - count), t0 = last >= 0 ? closed[from].t : 0, inRange = x => x.eventT >= t0;
+    return { ok: true, symbol, tf, asOfT: t, lastClosedT: last >= 0 ? closed[last].t : null, trend: view ? view.trend : 'unclear', trendSinceT: view ? view.trendSinceT : null,
+      swings: view ? view.swings.filter(inRange) : [], events: view ? view.events.filter(inRange) : [], candles: closed.slice(from).map(k => ({ t: k.t, o: k.o, h: k.h, l: k.l, c: k.c })),
+      meta: res.meta, market: { open: M.isOpen(symbol, t) }, freshness: res.meta.freshness, excluded: audit.excluded, droppedAsForming: audit.forming.count, analysedCount: closed.length, returnedCount: closed.length - from };
+  }
+  // WS7.1-END
   const callsInLastMinute = () => { const t = now(); while (calls.length && t - calls[0] > 60000) calls.shift(); return calls.length; };
   const resetTracking = () => { for (const k of Object.keys(lastTracked)) delete lastTracked[k]; for (const k of Object.keys(att)) delete att[k]; }; // forces the next check to look at every open trade again
-  return { live, _peekCache, recordMiss, evaluationState, approveSetup, setApproval, scanApproved, strategyRun, typicalSpread: s => TYPICAL_SPREAD[s] ?? 0, experimentRun, callsInLastMinute, resetTracking, lab, auditAdd, auditTrack, auditOverview, auditDelete: id => store.deleteAudit(Number(id)), trackAll, livePrice, enrich, scan, snapshot, backtest, performance, params, cleanParams, load };
+  return { live, _peekCache, recordMiss, evaluationState, approveSetup, setApproval, scanApproved, strategyRun, typicalSpread: s => TYPICAL_SPREAD[s] ?? 0, experimentRun, callsInLastMinute, structureView /* WS7.1 */, resetTracking, lab, auditAdd, auditTrack, auditOverview, auditDelete: id => store.deleteAudit(Number(id)), trackAll, livePrice, enrich, scan, snapshot, backtest, performance, params, cleanParams, load };
 }
 module.exports = { createService, cleanParams, INSTRUMENTS, ASSUMPTIONS };
