@@ -72,7 +72,7 @@ function createService({ market: M = MARKET, store, fetchCandles, now = Date.now
     const open = (id, ver) => store.openSignals(symbol, tf).filter(s => (s.strategy_id === id || (id === 'ema-rsi-trend' && /^v1\|/.test(s.strategy))) && (id === 'ema-rsi-trend' || s.strategy_version === ver)).map(s => ({ id: s.id, dir: s.dir, entry: s.entry, stop: s.stop, target: s.target, signalT: s.candle_t + ms }));
     const out = [{ strategy_id: 'ema-rsi-trend', strategy_version: 'v1', name: BASE_NAME, origin: 'built-in', result: sig.signal, fresh: !stale, levels: sig.levels, entryCheck, conditions: { buy: cn(sd.buy), sell: cn(sd.sell) }, open: open('ema-rsi-trend', 'v1') }];
     const setups = store.listApprovals().filter(a => a.status === 'active' && a.symbol === symbol && a.tf === tf && a.strategy_id !== 'ema-rsi-trend'); if (!setups.length || !closed.length) return out;
-    const x = S.prep(closed), i = closed.length - 1, atr = x.ind.atr[i];
+    const x = S.prep(closed, structCtx(symbol, tf, now(), true)), i = closed.length - 1, atr = x.ind.atr[i];
     for (const a of setups) {
       const def = S.resolve(store, a.strategy_id), ver = def && def.versions.find(v => v.label === a.strategy_version); if (!ver) continue;
       const dir = !stale && atr != null ? def.signal(x, i, ver.params) : null, lv = dir ? E.levels(dir, last.c, atr, S.RISK) : null;
@@ -266,10 +266,10 @@ function createService({ market: M = MARKET, store, fetchCandles, now = Date.now
     const S = require('./strategies'), def = S.resolve(store, x.strategy_id), ver = def && def.versions.find(v => v.label === x.version); if (!ver) throw new Error('Unknown strategy version');
     const slipPips = Number(x.slippagePips ?? 0.5), slippage = slipPips * pipSize(x.symbol), spread = Number(x.spread || 0);
     const d = await load(x.symbol, x.tf, 5000), san = E.sanitize(d.candles), closed = E.closedOnly(san.candles, x.tf, now()); if (closed.length < 400) throw new Error('Not enough history (need 400+ closed candles)');
-    const res = S.backtestStrategy(closed, x.tf, def, ver.params, { spread, slippage, maxBars: MAX_BARS });
+    const res = S.backtestStrategy(closed, x.tf, def, ver.params, { spread, slippage, maxBars: MAX_BARS }, structCtx(x.symbol, x.tf, closed[closed.length - 1].t + E.TF_MIN[x.tf] * 60000, false));
     return { dataset: { provider: d.source, symbol: x.symbol, tf: x.tf, candles: closed.length, first: closed[0].t, last: closed[closed.length - 1].t, excludedCandles: san.excluded.length, fromCache: !!d.fromCache },
       strategy: `${x.strategy_id}/${x.version}`, spread, slippagePips: slipPips, slippage: Number(slippage.toPrecision(6)), assumptions: LAB_ASSUMPTIONS + ' Every library strategy uses the same 1.5 x ATR stop and 2R target.',
-      result: { all: pack(res.all), development: pack(res.development), outOfSample: pack(res.outOfSample) }, segments: S.segments(res.trades, closed), selectionSegments: S.segments(res.trades, closed, 4, res.split3.cutFinal),
+      result: { all: pack(res.all), development: pack(res.development), outOfSample: pack(res.outOfSample) }, ...(res.structure ? { structure: res.structure } : {}), segments: S.segments(res.trades, closed), selectionSegments: S.segments(res.trades, closed, 4, res.split3.cutFinal),
       split3: { cutValidation: res.split3.cutValidation, cutFinal: res.split3.cutFinal, frozenAt: closed[closed.length - 1].t, selection: pack(res.split3.selection), development: pack(res.split3.development), validation: pack(res.split3.validation), final: pack(res.split3.final) } };
   }
   // ---- Approved strategies: only combinations YOU approved create live signals ----
@@ -344,7 +344,7 @@ function createService({ market: M = MARKET, store, fetchCandles, now = Date.now
       const closed = E.closedOnly(cc, tf, now()); if (!closed.length || E.isStale(closed, tf, now())) { fail('stale_data'); continue; }
       const i = closed.length - 1, last = closed[i]; if (last.t < expected) { fail('provider_late'); continue; } // provider is behind: ask again soon, and report it if the next candle closes first
       delete sigAtt[key]; lastSignalCheck[key] = expected; checked++;
-      const x = S.prep(closed), atr = x.ind.atr[i], raw = cc[cc.length - 1], livePx = raw.t + ms > now() ? raw.c : last.c;
+      const x = S.prep(closed, structCtx(symbol, tf, now(), true)), atr = x.ind.atr[i], raw = cc[cc.length - 1], livePx = raw.t + ms > now() ? raw.c : last.c;
       for (const a of setups.filter(s => s.symbol === symbol && s.tf === tf)) {
         const def = S.resolve(store, a.strategy_id), ver = def && def.versions.find(q => q.label === a.strategy_version); if (!ver || atr == null) continue;
         const dir = def.signal(x, i, ver.params); if (!dir) continue; const lv = E.levels(dir, last.c, atr, S.RISK); if (!lv) continue;
@@ -379,6 +379,8 @@ function createService({ market: M = MARKET, store, fetchCandles, now = Date.now
       meta: res.meta, market: { open: M.isOpen(symbol, t) }, freshness: res.meta.freshness, excluded: audit.excluded, droppedAsForming: audit.forming.count, analysedCount: closed.length, returnedCount: closed.length - from };
   }
   // WS7.1-END
+  // WS7.2: what a strategy rule needs to read market structure at a given moment (read-only; the same market-hours knowledge that structureView uses)
+  const structCtx = (symbol, tf, asOfT, live) => { const ms = E.TF_MIN[tf] * 60000; return { tf, asOfT, live, isExpectedGap: (a, b) => M.openMs(symbol, a + ms, b) === 0, candleExpected: o => M.openMs(symbol, o, o + ms) > 0 }; };
   const callsInLastMinute = () => { const t = now(); while (calls.length && t - calls[0] > 60000) calls.shift(); return calls.length; };
   const resetTracking = () => { for (const k of Object.keys(lastTracked)) delete lastTracked[k]; for (const k of Object.keys(att)) delete att[k]; }; // forces the next check to look at every open trade again
   return { live, _peekCache, recordMiss, evaluationState, approveSetup, setApproval, scanApproved, strategyRun, typicalSpread: s => TYPICAL_SPREAD[s] ?? 0, experimentRun, callsInLastMinute, structureView /* WS7.1 */, resetTracking, lab, auditAdd, auditTrack, auditOverview, auditDelete: id => store.deleteAudit(Number(id)), trackAll, livePrice, enrich, scan, snapshot, backtest, performance, params, cleanParams, load };

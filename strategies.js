@@ -11,7 +11,7 @@ function bands(c, n = 20) { // Bollinger: average and standard deviation of the 
   for (let i = n - 1; i < c.length; i++) { let s = 0; for (let j = i - n + 1; j <= i; j++) s += c[j].c; const m = s / n; let v = 0; for (let j = i - n + 1; j <= i; j++) v += (c[j].c - m) ** 2; mid[i] = m; sd[i] = Math.sqrt(v / n); }
   return { mid, sd };
 }
-function prep(c) { let bb = null; return { c, ind: E.indicators(c), adx: E.adx(c, 14), cache: new Map(), get bb() { return bb || (bb = bands(c)); } }; }
+function prep(c, ctx = null) { let bb = null; return { c, sctx: ctx, ind: E.indicators(c), adx: E.adx(c, 14), cache: new Map(), get bb() { return bb || (bb = bands(c)); } }; }
 
 const STRATEGIES = [
   { id: 'ema-rsi-trend', name: 'EMA / RSI / ATR trend follower', source: null, description: 'The original Pipwise rules (for comparison).', versions: [{ label: 'v1', params: {} }],
@@ -48,10 +48,11 @@ function explain(def, x, i, params) { const spec = params && params.spec ? param
 const dataStrategies = store => store.listStrategies().filter(s => !find(s.id)).map(s => resolve(store, s.id)).filter(Boolean);
 
 // Runs one strategy version over candles with the shared backtester (same costs, one trade at a time, 70/30 split).
-function backtestStrategy(c, tf, def, params, o = {}) {
-  const x = prep(c);
+function backtestStrategy(c, tf, def, params, o = {}, ctx = null) {
+  const x = prep(c, ctx); // WS7.2: ctx is only needed by rules that use market-structure values
   const signalFn = i => { const dir = def.signal(x, i, params), a = x.ind.atr[i]; if (!dir || a == null) return { signal: 'WAIT' }; const levels = E.levels(dir, c[i].c, a, RISK); return levels ? { signal: dir, levels, t: c[i].t } : { signal: 'WAIT' }; };
-  return E.backtest(c, tf, E.DEFAULTS, { ...o, signalFn });
+  const res = E.backtest(c, tf, E.DEFAULTS, { ...o, signalFn }); if (x.structInfo) res.structure = x.structInfo; // WS7.2: reported only when a rule used market structure
+  return res;
 }
 // Trades at or after the end time never count, so the final segment cannot change the result.
 // Average result (after costs) in K equal slices of time: shows whether a result is steady or came from one lucky stretch.
