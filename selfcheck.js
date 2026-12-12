@@ -9,6 +9,7 @@ const REQUIRED = {
   'strategies.js': ['STRATEGIES', 'resolve', 'explain'], 'rules.js': ['validateSpec', 'explain', 'mirror'], 'market.js': ['isOpen', 'lastCandleOpen', 'alwaysOpen'],
   'background.js': ['createBackground'], 'version.js': ['fingerprint', 'summary', 'describe', 'REQUIRED'], 'retry.js': ['retryDelay'],
   'structure.js': ['analyze', 'viewAt', 'analysisViewAt', 'createTracker', 'auditCandles', 'freshness'], // WS7.1
+  'translator.js': ['translate'], // WS7.3
 };
 function check(dir = __dirname, required = REQUIRED) {
   const problems = [];

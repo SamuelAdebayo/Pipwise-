@@ -3,7 +3,7 @@
 // Every file on REQUIRED must exist, be readable and be non-empty; otherwise the fingerprint is INCOMPLETE and no combined hash is produced.
 // Returns only a fixed set of fields. It never reads or returns environment variables other than the two Render git variables.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const REQUIRED = ['server.js', 'service.js', 'engine.js', 'rules.js', 'strategies.js', 'experiments.js', 'store.js', 'provider.js', 'scheduler.js', 'notifier.js', 'market.js', 'background.js', 'retry.js', 'selfcheck.js', 'version.js', 'structure.js', 'index.html', 'package.json']; // WS7.1: structure.js added
+const REQUIRED = ['server.js', 'service.js', 'engine.js', 'rules.js', 'strategies.js', 'experiments.js', 'store.js', 'provider.js', 'scheduler.js', 'notifier.js', 'market.js', 'background.js', 'retry.js', 'selfcheck.js', 'version.js', 'structure.js', 'translator.js', 'index.html', 'package.json']; // WS7.1: structure.js added; WS7.3: translator.js added
 const OPTIONAL = ['backup.js'];
 const sha = buf => crypto.createHash('sha256').update(buf).digest('hex');
 function fingerprint({ dir = __dirname, env = process.env, now = Date.now, required = REQUIRED, optional = OPTIONAL } = {}) {
